@@ -21,7 +21,7 @@ function App() {
 
   return (
     <>
-      <h1>Hello Sagar!</h1>      
+      <h1>Welcome Sagar!</h1>      
       <p>{txt}</p>
     </> 
   )
