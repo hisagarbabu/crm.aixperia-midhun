@@ -26,7 +26,34 @@ services:
       target: development
     ports:
       - "${BACKEND_PORT:-5000}:5000"
+    # Holds JWT_SECRET. Create it from backend/.env.sample.
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      PORT: 5000
+      MONGO_URI: mongodb://mongo:27017/app
+      CORS_ORIGIN: http://localhost:${FRONTEND_PORT:-5173}
     volumes:
       - ./backend:/app
       - /app/node_modules
+    depends_on:
+      mongo:
+        condition: service_healthy
     restart: unless-stopped
+
+  mongo:
+    image: mongo:8
+    container_name: ${APP_NAME:?set it in .env}-mongo-dev
+    volumes:
+      - mongo-data:/data/db
+    # Uses the service name because MongoDB's temporary first-run server only listens on localhost.
+    healthcheck:
+      test: ["CMD", "mongosh", "--host", "mongo", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
