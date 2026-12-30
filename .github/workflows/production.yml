@@ -15,14 +15,9 @@ concurrency:
   group: production-deployment
   cancel-in-progress: false
 
+# Project values (name, domain, title, port) come from .env in the repo root.
 env:
-  APP_NAME: crm.aixperia-midhun
-  DOMAIN: crm.aixperia.com
-  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/crm.aixperia-midhun
   IMAGE_TAG: ${{ github.sha }}
-  # Optional repo variable (Settings > Variables). Change it if port 80 is
-  # already used by another project on the server.
-  HTTP_PORT: ${{ vars.HTTP_PORT || '80' }}
 
 jobs:
   build-and-deploy:
@@ -32,6 +27,27 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
+
+      - name: Load project settings
+        env:
+          # Optional repo variable (Settings > Variables), overrides .env.
+          HTTP_PORT_OVERRIDE: ${{ vars.HTTP_PORT }}
+        run: |
+          set -a; . ./.env; set +a
+          for name in APP_NAME COMPOSE_NAME DOMAIN APP_TITLE; do
+            if [ -z "${!name}" ]; then
+              echo "::error::$name is missing in .env"
+              exit 1
+            fi
+          done
+          {
+            echo "APP_NAME=$APP_NAME"
+            echo "DOMAIN=$DOMAIN"
+            echo "APP_TITLE=$APP_TITLE"
+            echo "HTTP_PORT=${HTTP_PORT_OVERRIDE:-${HTTP_PORT:-80}}"
+            # Image names must be lowercase.
+            echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$APP_NAME"
+          } >> "$GITHUB_ENV"
 
       - name: Check required secrets
         env:
@@ -61,7 +77,8 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Configure frontend production environment
-        run: echo "VITE_API_URL=/api" > frontend/.env.production
+        run: |
+          printf 'VITE_API_URL=/api\nVITE_APP_TITLE="%s"\n' "$APP_TITLE" > frontend/.env.production
 
       - name: Build and push frontend
         uses: docker/build-push-action@v6
@@ -98,11 +115,12 @@ jobs:
           printf 'Host production\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n' \
             "$EC2_HOST" "$EC2_USER" > ~/.ssh/config
 
-      # Files live in ~/crm.aixperia-midhun on the server.
+      # Files live in ~/APP_NAME on the server.
       - name: Copy deployment files to server
         run: |
-          printf 'IMAGE_PREFIX=%s\nIMAGE_TAG=%s\nHTTP_PORT=%s\n' \
-            "$IMAGE_PREFIX" "$IMAGE_TAG" "$HTTP_PORT" > deploy.env
+          grep -v '^HTTP_PORT=' .env > deploy.env
+          printf '\n# Added by the deploy workflow\nIMAGE_PREFIX=%s\nIMAGE_TAG=%s\nHTTP_PORT=%s\n' \
+            "$IMAGE_PREFIX" "$IMAGE_TAG" "$HTTP_PORT" >> deploy.env
           ssh production "mkdir -p '$APP_NAME/nginx'"
           scp docker-compose.prod.yml "production:$APP_NAME/docker-compose.prod.yml"
           scp nginx/default.prod.conf "production:$APP_NAME/nginx/default.prod.conf"
@@ -125,19 +143,20 @@ jobs:
           set -euo pipefail
           cd "$HOME/$APP_NAME"
           dc() { docker compose -f docker-compose.prod.yml "$@" </dev/null; }
+          use_conf() { sed "s/__DOMAIN__/$DOMAIN/g" "nginx/$1" > nginx/active.conf; }
           dc pull
           if dc run --rm --no-deps --entrypoint sh certbot \
             -c "test -f /etc/letsencrypt/live/$DOMAIN/fullchain.pem"; then
-            cp nginx/default.prod.conf nginx/active.conf
+            use_conf default.prod.conf
             dc up -d --remove-orphans
           else
-            cp nginx/bootstrap.prod.conf nginx/active.conf
+            use_conf bootstrap.prod.conf
             dc up -d --remove-orphans
             dc restart nginx
             dc run --rm --no-deps --entrypoint certbot certbot certonly \
               --webroot -w /var/www/certbot -d "$DOMAIN" \
               --non-interactive --agree-tos --register-unsafely-without-email
-            cp nginx/default.prod.conf nginx/active.conf
+            use_conf default.prod.conf
           fi
           # nginx caches container IPs and its config, so restart it every deploy
           dc restart nginx

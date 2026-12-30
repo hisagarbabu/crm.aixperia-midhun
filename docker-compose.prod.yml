@@ -1,17 +1,18 @@
-# Compose project names cannot contain dots, hence the dashes here.
-name: crm-aixperia-midhun
+# Values come from .env. On the server, the deploy workflow writes that file and
+# adds IMAGE_PREFIX and IMAGE_TAG.
+name: ${COMPOSE_NAME:?set it in .env}
 
 services:
   frontend:
-    image: ${IMAGE_PREFIX:-ghcr.io/hisagarbabu/crm.aixperia-midhun}-frontend:${IMAGE_TAG:-latest}
-    container_name: crm.aixperia-midhun-frontend-prod
+    image: ${IMAGE_PREFIX:?set by the deploy workflow}-frontend:${IMAGE_TAG:-latest}
+    container_name: ${APP_NAME:?set it in .env}-frontend-prod
     restart: always
     networks:
       - app-network
 
   backend:
-    image: ${IMAGE_PREFIX:-ghcr.io/hisagarbabu/crm.aixperia-midhun}-backend:${IMAGE_TAG:-latest}
-    container_name: crm.aixperia-midhun-backend-prod
+    image: ${IMAGE_PREFIX:?set by the deploy workflow}-backend:${IMAGE_TAG:-latest}
+    container_name: ${APP_NAME:?set it in .env}-backend-prod
     expose:
       - "5000"
     restart: always
@@ -20,7 +21,7 @@ services:
 
   nginx:
     image: nginx:alpine
-    container_name: crm.aixperia-midhun-nginx-prod
+    container_name: ${APP_NAME:?set it in .env}-nginx-prod
     # Reload every 6h so renewed certificates are picked up.
     command: /bin/sh -c 'while :; do sleep 6h; nginx -s reload; done & exec nginx -g "daemon off;"'
     ports:
@@ -40,7 +41,7 @@ services:
 
   certbot:
     image: certbot/certbot
-    container_name: crm.aixperia-midhun-certbot-prod
+    container_name: ${APP_NAME:?set it in .env}-certbot-prod
     # Checks twice a day; only renews when the certificate is close to expiry.
     entrypoint: /bin/sh -c 'trap exit TERM; while :; do certbot renew --quiet; sleep 12h & wait $$!; done'
     volumes:
@@ -54,5 +55,5 @@ volumes:
 
 networks:
   app-network:
-    name: crm.aixperia-midhun-network
+    name: ${APP_NAME}-network
     driver: bridge
