@@ -9,6 +9,7 @@
     "start": "node dist/server.js",
     "build": "tsc",
     "seed:superadmin": "tsx src/scripts/seedSuperadmin.ts",
+    "seed:sample": "tsx src/scripts/seedSampleData.ts",
     "create-admin": "tsx src/scripts/createAdmin.ts"
   },
   "keywords": [],

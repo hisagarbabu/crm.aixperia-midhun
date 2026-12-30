@@ -23,7 +23,13 @@ This is a full-stack MERN application developed using Docker.
 
 ### Current State
 
-The foundation is in place: Docker, HTTPS, deployment, MongoDB, sign-in and protected routes. There are no CRM features yet.
+The team project tracker is in place: log tasks, dashboard, projects with schedules, CRM, calendar, queries and team, on top of Docker, HTTPS, deployment, MongoDB and sign-in. The layout is the client's design, so keep it as it is unless asked.
+
+- Pages are at `/:scope/:feature` (`/all/log`, `/sales/dashboard`). `MainLayout` opens the live stream; `FeaturePage` picks the page.
+- All records are in the `workspace` Redux slice. `GET /api/workspace/stream` (server-sent events) sends a snapshot, then every change. Read them with `useWorkspace()` and change them with `useWorkspaceActions()`.
+- The backend decides who sees what in `services/visibility.ts` and publishes changes through `services/changeBus.ts`. The bus is in memory, so run one backend container.
+- MUI components are themed in `app/theme.ts`; the layout classes are in `styles/design.css`.
+- Expiry reminders are shown in the app only. Nothing is sent by email.
 
 There is no test runner yet.
 
@@ -45,7 +51,8 @@ project-root/
 │   │   ├── pages/
 │   │   ├── services/
 │   │   ├── hooks/
-│   │   ├── utils/ *
+│   │   ├── styles/
+│   │   ├── utils/
 │   │   ├── assets/ *
 │   │   ├── App.tsx
 │   │   └── main.tsx
@@ -61,7 +68,7 @@ project-root/
 │   │   ├── routes/
 │   │   ├── middleware/
 │   │   ├── services/
-│   │   ├── scripts/           # Command-line tasks, e.g. seedSuperadmin
+│   │   ├── scripts/           # Command-line tasks, e.g. seedSuperadmin, seedSampleData
 │   │   ├── utils/
 │   │   └── server.ts
 │   ├── .env.sample
@@ -123,10 +130,11 @@ How it works now:
 
 - `POST /api/auth/login` sets two HTTP-only cookies: a JWT access token (15 minutes) and a random refresh token (7 days). MongoDB stores only the hash of the refresh token.
 - `POST /api/auth/refresh` issues a new access token. `apiClient.ts` calls it automatically after a 401.
+- `PUT /api/auth/password` changes your own password. Someone with a temporary password must do this first (`mustChangePassword`).
 - `POST /api/auth/logout` deletes the session. `GET /api/auth/me` returns the signed-in user.
 - Protect backend routes with `authenticate` and `authorize('admin')`, and pages by placing them inside `ProtectedRoute` in `App.tsx`.
 - Roles: `superadmin`, `admin` and `user`. `authorize(...)` always allows `superadmin`.
-- There is no public sign-up. The superadmin is seeded (see section 13); create other admins with the `createAdmin` script (see `README.md`).
+- There is no public sign-up. The superadmin is seeded (see section 13). Admins give other people logins on the Team tab, or use the `createAdmin` script (see `README.md`).
 
 Follow secure practices:
 
@@ -221,7 +229,7 @@ cd backend && npm run build     # Type check and build
 
 ## 7. Environment Variables
 
-- **The root `.env` is committed to git.** It holds only non-secret project settings: `APP_NAME`, `COMPOSE_NAME`, `DOMAIN`, `APP_TITLE` and ports. Never put passwords, tokens or keys in it.
+- **The root `.env` is committed to git.** It holds only non-secret project settings: `APP_NAME`, `COMPOSE_NAME`, `DOMAIN`, `APP_TITLE`, `APP_TIMEZONE` and ports. Never put passwords, tokens or keys in it.
 - Do not change `COMPOSE_NAME` on a live project: it creates new, empty volumes.
 - Maintain the `.env.sample` files (root, `frontend/`, `backend/`) with variable names and placeholder values.
 - Never commit actual credentials.
@@ -237,7 +245,7 @@ Backend variables are validated in `backend/src/config/env.ts`; add new ones the
 | `MONGO_ROOT_PASSWORD` | Not used | GitHub Secret |
 | `SUPERADMIN_PASSWORD` | `backend/.env` | GitHub Secret (optional) |
 | `SUPERADMIN_EMAIL` | `backend/.env` | GitHub variable (optional) |
-| `MONGO_URI`, `CORS_ORIGIN`, `PORT` | `docker-compose.yml` | `docker-compose.prod.yml` |
+| `MONGO_URI`, `CORS_ORIGIN`, `PORT`, `APP_TIMEZONE` | `docker-compose.yml` | `docker-compose.prod.yml` |
 
 Inside Docker Compose, use the MongoDB service name (`mongo`) as the hostname rather than localhost.
 

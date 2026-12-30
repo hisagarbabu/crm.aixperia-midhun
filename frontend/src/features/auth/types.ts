@@ -3,11 +3,18 @@ export interface User {
   name: string
   email: string
   role: 'superadmin' | 'admin' | 'user'
+  /** True while they still use the password an admin gave them. */
+  mustChangePassword: boolean
 }
 
 export interface Credentials {
   email: string
   password: string
+}
+
+export interface PasswordChange {
+  currentPassword: string
+  newPassword: string
 }
 
 export interface AuthState {

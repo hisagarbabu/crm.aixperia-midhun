@@ -8,13 +8,19 @@ import {
   setAccessCookie,
   setRefreshCookie,
 } from '../utils/authCookies.js';
+import { newPasswordSchema } from '../utils/password.js';
 
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email()),
   password: z.string().min(1).max(200),
 });
 
-const readRefreshToken = (req: Request): string | undefined => {
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(200),
+  newPassword: newPasswordSchema,
+});
+
+const readRefreshToken = (req: Pick<Request, 'cookies'>): string | undefined => {
   const token: unknown = req.cookies[REFRESH_COOKIE];
   return typeof token === 'string' ? token : undefined;
 };
@@ -46,4 +52,19 @@ export const logout = async (req: Request, res: Response) => {
 export const me = async (req: Request, res: Response) => {
   if (!req.user) throw new AppError(401, 'Authentication required');
   res.json({ success: true, data: { user: await authService.getUser(req.user.id) } });
+};
+
+export const changePassword = async (
+  req: Request<unknown, unknown, z.infer<typeof changePasswordSchema>>,
+  res: Response,
+) => {
+  if (!req.user) throw new AppError(401, 'Authentication required');
+  const { currentPassword, newPassword } = req.body;
+  const user = await authService.changePassword(
+    req.user.id,
+    currentPassword,
+    newPassword,
+    readRefreshToken(req),
+  );
+  res.json({ success: true, data: { user } });
 };

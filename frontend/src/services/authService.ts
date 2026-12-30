@@ -1,4 +1,4 @@
-import type { Credentials, User } from '../features/auth/types'
+import type { Credentials, PasswordChange, User } from '../features/auth/types'
 import { apiRequest } from './apiClient'
 
 export const login = async (credentials: Credentials): Promise<User> => {
@@ -15,5 +15,13 @@ export const logout = (): Promise<null> =>
 
 export const getCurrentUser = async (): Promise<User> => {
   const { user } = await apiRequest<{ user: User }>('/auth/me')
+  return user
+}
+
+export const changePassword = async (change: PasswordChange): Promise<User> => {
+  const { user } = await apiRequest<{ user: User }>('/auth/password', {
+    method: 'PUT',
+    body: change,
+  })
   return user
 }

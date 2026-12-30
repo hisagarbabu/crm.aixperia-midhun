@@ -39,8 +39,23 @@ Create another admin (there is no public sign-up; it asks for a password):
 
     docker compose exec backend npm run create-admin -- you@example.com "Your Name"
 
+Optional: add sample people, projects, tasks, queries, events and customers to an empty tracker.
+An admin can remove them again from the banner in the app:
+
+    docker compose exec backend npm run seed:sample
+
 The frontend is on `http://localhost:5173` and the backend on `http://localhost:5000/api`
 (change the ports in `.env`).
+
+## Using the tracker
+
+- The superadmin and admins see everything. On the Team tab they add people, give them a login, and
+  choose which tabs each team can use.
+- "Give a login" shows a temporary password once. The person chooses their own at the first sign-in.
+- Members log their own tasks, and see only the projects shared with their team or with them.
+- Changes appear on everyone's screen at once. The backend keeps the list of open screens in memory,
+  so run a single backend container.
+- `APP_TIMEZONE` in `.env` decides what "today" is on the server (default `Asia/Kolkata`).
 
 ## Production
 

@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL
+export const API_URL = import.meta.env.VITE_API_URL
 
 export class ApiError extends Error {
   readonly status: number
@@ -10,6 +10,9 @@ export class ApiError extends Error {
   }
 }
 
+export const messageFrom = (error: unknown): string =>
+  error instanceof ApiError ? error.message : 'Could not reach the server. Try again.'
+
 interface ApiResponse<T> {
   success: boolean
   data?: T
@@ -17,7 +20,7 @@ interface ApiResponse<T> {
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
   /** Renew an expired access token and try once more. Turn off for sign-in and sign-out. */
   retryOnUnauthorized?: boolean

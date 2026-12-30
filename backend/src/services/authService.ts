@@ -7,13 +7,14 @@ import {
   hashRefreshToken,
   signAccessToken,
 } from '../utils/authTokens.js';
-import { verifyPassword } from '../utils/password.js';
+import { hashPassword, verifyPassword } from '../utils/password.js';
 
 export interface PublicUser {
   id: string;
   name: string;
   email: string;
   role: UserRole;
+  mustChangePassword: boolean;
 }
 
 const toPublicUser = (user: UserDocument): PublicUser => ({
@@ -21,6 +22,7 @@ const toPublicUser = (user: UserDocument): PublicUser => ({
   name: user.name,
   email: user.email,
   role: user.role,
+  mustChangePassword: user.mustChangePassword,
 });
 
 export const login = async (email: string, password: string) => {
@@ -61,5 +63,30 @@ export const logout = async (refreshToken: string): Promise<void> => {
 export const getUser = async (id: string): Promise<PublicUser> => {
   const user = await UserModel.findById(id);
   if (!user) throw new AppError(401, 'Authentication required');
+  return toPublicUser(user);
+};
+
+/** Signs out the user's other devices and keeps this one signed in. */
+export const changePassword = async (
+  userId: string,
+  currentPassword: string,
+  newPassword: string,
+  refreshToken: string | undefined,
+): Promise<PublicUser> => {
+  const user = await UserModel.findById(userId).select('+passwordHash');
+  if (!user) throw new AppError(401, 'Authentication required');
+  if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+    throw new AppError(400, 'The current password is not right');
+  }
+  if (newPassword === currentPassword) {
+    throw new AppError(400, 'Choose a password that is different from the current one');
+  }
+  user.passwordHash = await hashPassword(newPassword);
+  user.mustChangePassword = false;
+  await user.save();
+  await SessionModel.deleteMany({
+    user: user._id,
+    ...(refreshToken && { tokenHash: { $ne: hashRefreshToken(refreshToken) } }),
+  });
   return toPublicUser(user);
 };

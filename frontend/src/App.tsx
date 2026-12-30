@@ -1,28 +1,27 @@
 import { useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import ProtectedRoute from './components/ProtectedRoute'
-import { sessionCheckRequested } from './features/auth/authSlice'
-import { useAppDispatch } from './hooks/redux'
+import { useAuth } from './hooks/useAuth'
 import MainLayout from './layouts/MainLayout'
-import HomePage from './pages/HomePage'
+import FeaturePage from './pages/FeaturePage'
 import LoginPage from './pages/LoginPage'
 
 function App() {
-  const dispatch = useAppDispatch()
+  const { checkSession } = useAuth()
 
   useEffect(() => {
-    dispatch(sessionCheckRequested())
-  }, [dispatch])
+    checkSession()
+  }, [checkSession])
 
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route element={<ProtectedRoute />}>
-        <Route element={<MainLayout />}>
-          <Route index element={<HomePage />} />
+        <Route path="/:scope/:feature" element={<MainLayout />}>
+          <Route index element={<FeaturePage />} />
         </Route>
+        <Route path="*" element={<Navigate to="/all/log" replace />} />
       </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )
 }

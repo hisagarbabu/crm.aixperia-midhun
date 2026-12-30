@@ -6,6 +6,7 @@ import { connectDatabase } from './config/db.js';
 import { env } from './config/env.js';
 import { errorHandler, notFound } from './middleware/errorHandler.js';
 import { apiRoutes } from './routes/index.js';
+import { ensureInternalProject } from './services/projectService.js';
 import { SEED_MESSAGES, seedSuperadmin } from './services/superadminSeeder.js';
 
 const app = express();
@@ -35,6 +36,12 @@ try {
 } catch (error) {
   // Existing users can still sign in, so keep starting.
   console.error('Superadmin seeding failed:', error instanceof Error ? error.message : error);
+}
+
+try {
+  await ensureInternalProject();
+} catch (error) {
+  console.error('Could not set up the internal project:', error instanceof Error ? error.message : error);
 }
 
 app.listen(env.PORT, () => {

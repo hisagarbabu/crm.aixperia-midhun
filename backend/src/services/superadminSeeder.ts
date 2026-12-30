@@ -1,5 +1,6 @@
 import { env } from '../config/env.js';
 import { UserModel } from '../models/User.js';
+import { isDuplicateKeyError } from '../utils/mongoErrors.js';
 import { hashPassword } from '../utils/password.js';
 
 export type SeedResult = 'created' | 'exists' | 'emailInUse' | 'notConfigured';
@@ -10,9 +11,6 @@ export const SEED_MESSAGES: Record<SeedResult, string> = {
   emailInUse: 'Superadmin not created: SUPERADMIN_EMAIL belongs to a user with another role',
   notConfigured: 'Superadmin not created: SUPERADMIN_PASSWORD is not set',
 };
-
-const isDuplicateKeyError = (error: unknown): boolean =>
-  error instanceof Error && 'code' in error && error.code === 11000;
 
 const findExisting = async (): Promise<SeedResult | null> => {
   if (await UserModel.exists({ role: 'superadmin' })) return 'exists';

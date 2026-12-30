@@ -1,5 +1,5 @@
-import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
-import type { AuthState, Credentials, User } from './types'
+import { createAction, createSlice, type PayloadAction } from '@reduxjs/toolkit'
+import type { AuthState, Credentials, PasswordChange, User } from './types'
 
 const initialState: AuthState = { user: null, status: 'checking', error: null }
 
@@ -32,6 +32,15 @@ const authSlice = createSlice({
     },
   },
 })
+
+/** onSettled gets an error message, or null when the password was changed. */
+export const passwordChangeRequested = createAction(
+  'auth/passwordChangeRequested',
+  (change: PasswordChange, onSettled: (error: string | null) => void) => ({
+    payload: change,
+    meta: { onSettled },
+  }),
+)
 
 export const {
   sessionCheckRequested,

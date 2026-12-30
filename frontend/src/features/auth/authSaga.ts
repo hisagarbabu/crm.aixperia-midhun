@@ -1,18 +1,16 @@
 import { call, put, takeLeading } from 'redux-saga/effects'
-import { ApiError } from '../../services/apiClient'
+import { ApiError, messageFrom } from '../../services/apiClient'
 import * as authService from '../../services/authService'
 import {
   loginRequested,
   logoutFailed,
   logoutRequested,
+  passwordChangeRequested,
   sessionCheckRequested,
   signedIn,
   signedOut,
 } from './authSlice'
 import type { User } from './types'
-
-const messageFrom = (error: unknown): string =>
-  error instanceof ApiError ? error.message : 'Could not reach the server. Try again.'
 
 function* checkSession() {
   try {
@@ -44,8 +42,19 @@ function* logout() {
   }
 }
 
+function* changePassword({ payload, meta }: ReturnType<typeof passwordChangeRequested>) {
+  try {
+    const user: User = yield call(authService.changePassword, payload)
+    yield put(signedIn(user))
+    yield call(meta.onSettled, null)
+  } catch (error) {
+    yield call(meta.onSettled, messageFrom(error))
+  }
+}
+
 export default function* authSaga() {
   yield takeLeading(sessionCheckRequested.type, checkSession)
   yield takeLeading(loginRequested.type, login)
   yield takeLeading(logoutRequested.type, logout)
+  yield takeLeading(passwordChangeRequested, changePassword)
 }
