@@ -1,0 +1,159 @@
+
+name: Production CI/CD
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: production-deployment
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Checkout source code
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # 2. Setup Docker Buildx
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # 3. Login to GHCR
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 4. Set production frontend API URL
+      - name: Configure frontend production environment
+        run: |
+          echo "VITE_API_URL=/api" > frontend/.env.production
+
+      # 5. Build and push frontend
+      - name: Build and Push Frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/godfather-frontend:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/godfather-frontend:latest
+
+      # 6. Build and push backend
+      - name: Build and Push Backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/godfather-backend:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/godfather-backend:latest
+
+      # 7. Configure SSH
+      - name: Configure SSH
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+
+          printf '%s\n' "$EC2_SSH_KEY" | tr -d '\r' > ~/.ssh/id_rsa
+
+          chmod 600 ~/.ssh/id_rsa
+
+          ssh-keygen -y -f ~/.ssh/id_rsa > /dev/null
+
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+      # 8. Login EC2 to GHCR
+      - name: Login EC2 to GHCR
+        env:
+          GHCR_USER: ${{ secrets.GHCR_USER }}
+          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | ssh \
+            -i ~/.ssh/id_rsa \
+            "$EC2_USER@$EC2_HOST" \
+            "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
+
+      # 9. Pull latest images and deploy
+      - name: Deploy Production
+        env:
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          GHCR_OWNER: ${{ github.repository_owner }}
+        run: |
+          ssh -i ~/.ssh/id_rsa \
+            "$EC2_USER@$EC2_HOST" \
+            "cd /home/ubuntu/godfather && \
+             export GHCR_OWNER='$GHCR_OWNER' && \
+             export IMAGE_TAG='latest' && \
+             docker compose -f docker-compose.prod.yml pull frontend backend && \
+             docker compose -f docker-compose.prod.yml up -d --no-deps frontend backend"
+
+      # 10. Keep only 5 previous SHA images per service
+      - name: Clean old Docker images on EC2
+        env:
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          GHCR_OWNER: ${{ github.repository_owner }}
+        run: |
+          ssh -i ~/.ssh/id_rsa \
+            "$EC2_USER@$EC2_HOST" \
+            "GHCR_OWNER='$GHCR_OWNER' bash -s" <<'REMOTE_SCRIPT'
+
+          set -e
+
+          for repo in \
+            "ghcr.io/${GHCR_OWNER}/godfather-frontend" \
+            "ghcr.io/${GHCR_OWNER}/godfather-backend"
+          do
+            echo "Cleaning old images for: $repo"
+
+            sudo docker image ls \
+              --format '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}' |
+              awk -F '|' -v repo="$repo" \
+                '$2 ~ ("^" repo ":") && $2 !~ /:latest$/ && $2 !~ /:<none>$/ {
+                  print
+                }' |
+              sort -r |
+              tail -n +6 |
+              while IFS='|' read -r created image; do
+                [ -z "$image" ] && continue
+                echo "Removing old image: $image"
+                sudo docker image rm "$image" || true
+              done
+          done
+
+          sudo docker image prune -f
+
+          echo "Image cleanup completed."
+          REMOTE_SCRIPT
+
+      # 11. Verify deployment
+      - name: Verify Production Containers
+        env:
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+        run: |
+          ssh -i ~/.ssh/id_rsa \
+            "$EC2_USER@$EC2_HOST" \
+            "sudo docker ps"
