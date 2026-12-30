@@ -9,11 +9,11 @@ This is a full-stack MERN application developed using Docker.
 **Technology Stack:**
 
 - Frontend: React.js, Vite, TypeScript
-- UI Library: Material UI (MUI) *(planned)*
-- State Management: Redux Toolkit + Redux Saga *(planned)*
+- UI Library: Material UI (MUI)
+- State Management: Redux Toolkit + Redux Saga
 - Backend: Node.js + Express.js, TypeScript
-- Database: MongoDB *(planned)*
-- Database ODM: Mongoose *(planned)*
+- Database: MongoDB
+- Database ODM: Mongoose
 - Containerization: Docker
 - Container Orchestration: Docker Compose
 - Web Server / Reverse Proxy: Nginx
@@ -23,9 +23,7 @@ This is a full-stack MERN application developed using Docker.
 
 ### Current State
 
-The repository is still a starter template. The Docker, Nginx, HTTPS and deployment setup works, but the application is one React component (`frontend/src/App.tsx`) calling one Express route (`GET /api` in `backend/src/server.ts`).
-
-Items marked *(planned)* are the chosen stack but are not installed yet. Add each one when a feature first needs it, and do not substitute an alternative. Remove the marker here once it is in place.
+The foundation is in place: Docker, HTTPS, deployment, MongoDB, sign-in and protected routes. There are no CRM features yet.
 
 There is no test runner yet.
 
@@ -40,13 +38,13 @@ project-root/
 │
 ├── frontend/
 │   ├── src/
-│   │   ├── app/ *
-│   │   ├── features/ *
-│   │   ├── components/ *
-│   │   ├── layouts/ *
-│   │   ├── pages/ *
-│   │   ├── services/ *
-│   │   ├── hooks/ *
+│   │   ├── app/
+│   │   ├── features/
+│   │   ├── components/
+│   │   ├── layouts/
+│   │   ├── pages/
+│   │   ├── services/
+│   │   ├── hooks/
 │   │   ├── utils/ *
 │   │   ├── assets/ *
 │   │   ├── App.tsx
@@ -57,13 +55,14 @@ project-root/
 │
 ├── backend/
 │   ├── src/
-│   │   ├── config/ *
-│   │   ├── controllers/ *
-│   │   ├── models/ *
-│   │   ├── routes/ *
-│   │   ├── middleware/ *
-│   │   ├── services/ *
-│   │   ├── utils/ *
+│   │   ├── config/
+│   │   ├── controllers/
+│   │   ├── models/
+│   │   ├── routes/
+│   │   ├── middleware/
+│   │   ├── services/
+│   │   ├── scripts/           # Command-line tasks, e.g. seedSuperadmin
+│   │   ├── utils/
 │   │   └── server.ts
 │   ├── .env.sample
 │   ├── Dockerfile
@@ -120,7 +119,16 @@ Follow the existing project structure. Do not create unnecessary folders or rest
 
 ## 5. Authentication Guidelines
 
-Authentication is not implemented yet. When building it, follow secure practices:
+How it works now:
+
+- `POST /api/auth/login` sets two HTTP-only cookies: a JWT access token (15 minutes) and a random refresh token (7 days). MongoDB stores only the hash of the refresh token.
+- `POST /api/auth/refresh` issues a new access token. `apiClient.ts` calls it automatically after a 401.
+- `POST /api/auth/logout` deletes the session. `GET /api/auth/me` returns the signed-in user.
+- Protect backend routes with `authenticate` and `authorize('admin')`, and pages by placing them inside `ProtectedRoute` in `App.tsx`.
+- Roles: `superadmin`, `admin` and `user`. `authorize(...)` always allows `superadmin`.
+- There is no public sign-up. The superadmin is seeded (see section 13); create other admins with the `createAdmin` script (see `README.md`).
+
+Follow secure practices:
 
 - Use JWT authentication.
 - Use HTTP-only cookies for access and refresh tokens.
@@ -131,7 +139,6 @@ Authentication is not implemented yet. When building it, follow secure practices
 - Create reusable authentication utilities.
 - Protect private frontend routes.
 - Never expose passwords or sensitive user information through API responses.
-- Replace the open `cors()` call in `server.ts` with a specific origin and `credentials: true`; cookies do not work cross-origin without it.
 
 ## 6. Docker Guidelines
 
@@ -147,7 +154,7 @@ Requirements:
 
 - Frontend development container.
 - Backend development container.
-- MongoDB container *(planned)*.
+- MongoDB container.
 - Hot reload enabled.
 - Use volume mounts for development.
 - Keep node_modules inside Docker-managed volumes.
@@ -161,7 +168,7 @@ Requirements:
 
 - Frontend production container.
 - Backend production container.
-- MongoDB container with a persistent volume *(planned)*.
+- MongoDB container with a persistent volume.
 - Nginx reverse proxy.
 - Certbot container for certificate renewal.
 - Use production builds.
@@ -222,25 +229,26 @@ cd backend && npm run build     # Type check and build
 - Frontend variables exposed to the browser must use the Vite prefix (`VITE_`). They are public, so never put secrets in them.
 - Backend environment variables must be accessed through `process.env`.
 
-Example backend variables, for when MongoDB and authentication are added:
+Backend variables are validated in `backend/src/config/env.ts`; add new ones there.
 
-```env
-NODE_ENV=development
-PORT=5000
-MONGO_URI=mongodb://mongo:27017/myapp
-JWT_SECRET=your_secret
-```
+| Variable | Development | Production |
+| --- | --- | --- |
+| `JWT_SECRET` | `backend/.env` (ignored by git) | GitHub Secret |
+| `MONGO_ROOT_PASSWORD` | Not used | GitHub Secret |
+| `SUPERADMIN_PASSWORD` | `backend/.env` | GitHub Secret (optional) |
+| `SUPERADMIN_EMAIL` | `backend/.env` | GitHub variable (optional) |
+| `MONGO_URI`, `CORS_ORIGIN`, `PORT` | `docker-compose.yml` | `docker-compose.prod.yml` |
 
-Inside Docker Compose, use the MongoDB service name as the hostname rather than localhost.
+Inside Docker Compose, use the MongoDB service name (`mongo`) as the hostname rather than localhost.
 
-Neither Compose file passes environment variables to the backend yet. For local secrets, use `backend/.env` (ignored by git). For production, use GitHub Secrets and extend `production.yml` to pass them on; every deploy overwrites the server's `.env`, so manual edits there are lost.
+To add a production secret, add it to `production.yml` (both the check and the copy step) and to `docker-compose.prod.yml`. Every deploy overwrites the server's `.env`, so manual edits there are lost.
 
 ## 8. API Development
 
 - Use REST API architecture.
 - Serve every route under `/api`. Nginx forwards only that path to the backend and keeps the prefix.
 - Keep API routes organized by feature.
-- Use consistent response structures.
+- Use consistent response structures: `{ success: true, data }` or `{ success: false, message }`.
 - Implement proper request validation.
 - Handle errors centrally.
 - Use appropriate HTTP methods.
@@ -326,7 +334,7 @@ Docker Compose
 Nginx
        |
        v
-Frontend + Backend (+ MongoDB, planned)
+Frontend + Backend + MongoDB
 ```
 
 - Use GitHub Actions for CI/CD.
@@ -359,3 +367,56 @@ Prioritize:
 When explaining technical concepts, provide simple explanations and practical examples.
 
 Always understand the existing implementation before suggesting or applying changes.
+
+## 13. Superadmin Database Seeding
+
+The application must support automatic Superadmin account creation through a database seeding mechanism.
+
+### Default Superadmin Details
+
+- Email: `superadmin@admin.com`
+- Password: Read from `SUPERADMIN_PASSWORD` environment variable.
+- Role: `superadmin`
+
+### Seeding Requirements
+
+1. Create a dedicated database seeder for the Superadmin account.
+2. Check whether the Superadmin account already exists before creating it.
+3. Avoid creating duplicate Superadmin accounts.
+4. Hash the password securely using bcrypt.
+5. Never store plain-text passwords in MongoDB.
+6. Use environment variables for sensitive credentials.
+7. Ensure the seeder can be executed independently.
+8. Make the seeding process idempotent.
+9. Do not expose Superadmin credentials through API responses or logs.
+10. Ensure the Superadmin role has the appropriate administrative permissions.
+
+### Environment Variables
+
+```env
+SUPERADMIN_EMAIL=superadmin@admin.com
+SUPERADMIN_PASSWORD=your_secure_password
+```
+
+### Expected Behaviour
+
+When the database seeder runs:
+
+- If the Superadmin account does not exist, create it.
+- If the account already exists, do not create another one.
+- Store the password as a secure hash.
+- Assign the Superadmin role.
+- Report the seeding result without printing the password.
+
+### Implementation
+
+- The logic is in `backend/src/services/superadminSeeder.ts`. It runs every time the backend starts.
+- Run it on its own with `docker compose exec backend npm run seed:superadmin`, or on the server with `docker compose -f docker-compose.prod.yml exec backend node dist/scripts/seedSuperadmin.js`.
+- It never changes an existing user: it does not reset the password, and does not promote a user who already has the email.
+- The placeholder password above is rejected at startup.
+
+### Important
+
+Claude must inspect the existing User model, authentication system, role structure, and database configuration before changing the seeder.
+
+Do not create duplicate models or change the existing authentication architecture unnecessarily.

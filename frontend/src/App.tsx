@@ -1,29 +1,29 @@
-
-import { useEffect, useState } from 'react'
-import './App.css'
+import { useEffect } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import ProtectedRoute from './components/ProtectedRoute'
+import { sessionCheckRequested } from './features/auth/authSlice'
+import { useAppDispatch } from './hooks/redux'
+import MainLayout from './layouts/MainLayout'
+import HomePage from './pages/HomePage'
+import LoginPage from './pages/LoginPage'
 
 function App() {
-
-  const [txt, setTxt] = useState('');
+  const dispatch = useAppDispatch()
 
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const response = await fetch(`${import.meta.env.VITE_API_URL}`);
-        const data = await response.text();
-        setTxt(data);
-      } catch (error) {
-        console.error('Error fetching data:', error);
-      }
-    };
-    fetchData();
-  }, []);
+    dispatch(sessionCheckRequested())
+  }, [dispatch])
 
   return (
-    <>
-      <h1>Welcome Sagar!</h1>      
-      <p>{txt}</p>
-    </> 
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route element={<ProtectedRoute />}>
+        <Route element={<MainLayout />}>
+          <Route index element={<HomePage />} />
+        </Route>
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   )
 }
 

@@ -56,14 +56,29 @@ jobs:
           EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
           GHCR_USER: ${{ secrets.GHCR_USER }}
           GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          MONGO_ROOT_PASSWORD: ${{ secrets.MONGO_ROOT_PASSWORD }}
+          SUPERADMIN_PASSWORD: ${{ secrets.SUPERADMIN_PASSWORD }}
         run: |
           missing=0
-          for name in EC2_HOST EC2_USER EC2_SSH_KEY GHCR_USER GHCR_READ_TOKEN; do
+          for name in EC2_HOST EC2_USER EC2_SSH_KEY GHCR_USER GHCR_READ_TOKEN JWT_SECRET MONGO_ROOT_PASSWORD; do
             if [ -z "${!name}" ]; then
               echo "::error::Repository secret $name is missing"
               missing=1
             fi
           done
+          # These go into .env and a MongoDB URL, where other characters have a special meaning.
+          for name in JWT_SECRET MONGO_ROOT_PASSWORD; do
+            if [ -n "${!name}" ] && ! [[ "${!name}" =~ ^[A-Za-z0-9_-]{32,}$ ]]; then
+              echo "::error::$name must be 32 or more letters, numbers, _ or - (openssl rand -hex 32)"
+              missing=1
+            fi
+          done
+          # Optional: without it no superadmin is created.
+          if [ -n "$SUPERADMIN_PASSWORD" ] && ! [[ "$SUPERADMIN_PASSWORD" =~ ^[A-Za-z0-9_-]{12,72}$ ]]; then
+            echo "::error::SUPERADMIN_PASSWORD must be 12 to 72 letters, numbers, _ or -"
+            missing=1
+          fi
           exit $missing
 
       - name: Setup Docker Buildx
@@ -117,15 +132,23 @@ jobs:
 
       # Files live in ~/APP_NAME on the server.
       - name: Copy deployment files to server
+        env:
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          MONGO_ROOT_PASSWORD: ${{ secrets.MONGO_ROOT_PASSWORD }}
+          SUPERADMIN_EMAIL: ${{ vars.SUPERADMIN_EMAIL }}
+          SUPERADMIN_PASSWORD: ${{ secrets.SUPERADMIN_PASSWORD }}
         run: |
           grep -v '^HTTP_PORT=' .env > deploy.env
           printf '\n# Added by the deploy workflow\nIMAGE_PREFIX=%s\nIMAGE_TAG=%s\nHTTP_PORT=%s\n' \
             "$IMAGE_PREFIX" "$IMAGE_TAG" "$HTTP_PORT" >> deploy.env
+          printf 'JWT_SECRET=%s\nMONGO_ROOT_PASSWORD=%s\n' "$JWT_SECRET" "$MONGO_ROOT_PASSWORD" >> deploy.env
+          printf 'SUPERADMIN_EMAIL=%s\nSUPERADMIN_PASSWORD=%s\n' "$SUPERADMIN_EMAIL" "$SUPERADMIN_PASSWORD" >> deploy.env
           ssh production "mkdir -p '$APP_NAME/nginx'"
           scp docker-compose.prod.yml "production:$APP_NAME/docker-compose.prod.yml"
           scp nginx/default.prod.conf "production:$APP_NAME/nginx/default.prod.conf"
           scp nginx/bootstrap.prod.conf "production:$APP_NAME/nginx/bootstrap.prod.conf"
-          scp deploy.env "production:$APP_NAME/.env"
+          # Contains secrets, so only the deploy user may read it.
+          ssh production "umask 077; cat > '$APP_NAME/.env.new' && mv '$APP_NAME/.env.new' '$APP_NAME/.env'" < deploy.env
 
       - name: Login server to GHCR
         env:

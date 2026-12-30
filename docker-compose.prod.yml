@@ -1,5 +1,5 @@
 # Values come from .env. On the server, the deploy workflow writes that file and
-# adds IMAGE_PREFIX and IMAGE_TAG.
+# adds IMAGE_PREFIX, IMAGE_TAG and the secrets.
 name: ${COMPOSE_NAME:?set it in .env}
 
 services:
@@ -15,6 +15,36 @@ services:
     container_name: ${APP_NAME:?set it in .env}-backend-prod
     expose:
       - "5000"
+    environment:
+      PORT: 5000
+      MONGO_URI: mongodb://root:${MONGO_ROOT_PASSWORD:?set by the deploy workflow}@mongo:27017/app?authSource=admin
+      JWT_SECRET: ${JWT_SECRET:?set by the deploy workflow}
+      # Optional: only needed until the superadmin has been created.
+      SUPERADMIN_EMAIL: ${SUPERADMIN_EMAIL:-}
+      SUPERADMIN_PASSWORD: ${SUPERADMIN_PASSWORD:-}
+      CORS_ORIGIN: https://${DOMAIN:?set it in .env}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: always
+    networks:
+      - app-network
+
+  mongo:
+    image: mongo:8
+    container_name: ${APP_NAME:?set it in .env}-mongo-prod
+    # Only used when the volume is empty. Changing the password later does not change it in MongoDB.
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?set by the deploy workflow}
+    volumes:
+      - mongo-data:/data/db
+    # Uses the service name because MongoDB's temporary first-run server only listens on localhost.
+    healthcheck:
+      test: ["CMD", "mongosh", "--host", "mongo", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
     restart: always
     networks:
       - app-network
@@ -50,6 +80,7 @@ services:
     restart: always
 
 volumes:
+  mongo-data:
   letsencrypt:
   certbot-www:
 
