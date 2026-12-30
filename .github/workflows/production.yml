@@ -17,6 +17,7 @@ concurrency:
 
 env:
   APP_NAME: crm.aixperia-midhun
+  DOMAIN: crm.aixperia.com
   IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/crm.aixperia-midhun
   IMAGE_TAG: ${{ github.sha }}
   # Optional repo variable (Settings > Variables). Change it if port 80 is
@@ -105,6 +106,7 @@ jobs:
           ssh production "mkdir -p '$APP_NAME/nginx'"
           scp docker-compose.prod.yml "production:$APP_NAME/docker-compose.prod.yml"
           scp nginx/default.prod.conf "production:$APP_NAME/nginx/default.prod.conf"
+          scp nginx/bootstrap.prod.conf "production:$APP_NAME/nginx/bootstrap.prod.conf"
           scp deploy.env "production:$APP_NAME/.env"
 
       - name: Login server to GHCR
@@ -115,25 +117,40 @@ jobs:
           printf '%s' "$GHCR_READ_TOKEN" |
             ssh production "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
 
+      # First deploy: serve HTTP, get a certificate, then switch to HTTPS.
+      # If issuing fails, the site stays up on HTTP and this step fails.
       - name: Deploy
         run: |
-          ssh production "APP_NAME='$APP_NAME' bash -s" <<'REMOTE'
+          ssh production "APP_NAME='$APP_NAME' DOMAIN='$DOMAIN' bash -s" <<'REMOTE'
           set -euo pipefail
           cd "$HOME/$APP_NAME"
-          docker compose -f docker-compose.prod.yml pull </dev/null
-          docker compose -f docker-compose.prod.yml up -d --remove-orphans </dev/null
+          dc() { docker compose -f docker-compose.prod.yml "$@" </dev/null; }
+          dc pull
+          if dc run --rm --no-deps --entrypoint sh certbot \
+            -c "test -f /etc/letsencrypt/live/$DOMAIN/fullchain.pem"; then
+            cp nginx/default.prod.conf nginx/active.conf
+            dc up -d --remove-orphans
+          else
+            cp nginx/bootstrap.prod.conf nginx/active.conf
+            dc up -d --remove-orphans
+            dc restart nginx
+            dc run --rm --no-deps --entrypoint certbot certbot certonly \
+              --webroot -w /var/www/certbot -d "$DOMAIN" \
+              --non-interactive --agree-tos --register-unsafely-without-email
+            cp nginx/default.prod.conf nginx/active.conf
+          fi
           # nginx caches container IPs and its config, so restart it every deploy
-          docker compose -f docker-compose.prod.yml restart nginx </dev/null
+          dc restart nginx
           REMOTE
 
       - name: Verify deployment
         run: |
-          ssh production "APP_NAME='$APP_NAME' HTTP_PORT='$HTTP_PORT' bash -s" <<'REMOTE'
+          ssh production "APP_NAME='$APP_NAME' DOMAIN='$DOMAIN' bash -s" <<'REMOTE'
           set -euo pipefail
           cd "$HOME/$APP_NAME"
           for path in / /api; do
             if ! curl -fsS -o /dev/null --retry 10 --retry-delay 3 --retry-all-errors \
-              "http://127.0.0.1:$HTTP_PORT$path"; then
+              --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN$path"; then
               echo "Health check failed for $path"
               docker compose -f docker-compose.prod.yml ps </dev/null
               docker compose -f docker-compose.prod.yml logs --tail 50 </dev/null

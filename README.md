@@ -19,6 +19,10 @@ Required repository secrets: `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`, `GHCR_USER`,
 
 Optional repository variable: `HTTP_PORT` (default `80`).
 
+HTTPS: the first deploy gets a Let's Encrypt certificate for `crm.aixperia.com`; the
+`certbot` container renews it. DNS must point to the server, ports 80 and 443 must be
+open, and public port 80 must reach this project's nginx.
+
 On the server:
 
     cd ~/crm.aixperia-midhun
