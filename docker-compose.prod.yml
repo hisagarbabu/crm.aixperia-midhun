@@ -1,37 +1,39 @@
+# Compose project names cannot contain dots, hence the dashes here.
+name: crm-aixperia-midhun
 
 services:
   frontend:
-    image: ghcr.io/${GHCR_OWNER}/godfather-frontend:${IMAGE_TAG}
-    container_name: godfather-frontend-prod
+    image: ${IMAGE_PREFIX:-ghcr.io/hisagarbabu/crm.aixperia-midhun}-frontend:${IMAGE_TAG:-latest}
+    container_name: crm.aixperia-midhun-frontend-prod
     restart: always
     networks:
-      - godfather-network
+      - app-network
 
   backend:
-    image: ghcr.io/${GHCR_OWNER}/godfather-backend:${IMAGE_TAG}
-    container_name: godfather-backend-prod
+    image: ${IMAGE_PREFIX:-ghcr.io/hisagarbabu/crm.aixperia-midhun}-backend:${IMAGE_TAG:-latest}
+    container_name: crm.aixperia-midhun-backend-prod
     expose:
       - "5000"
     restart: always
     networks:
-      - godfather-network
+      - app-network
 
   nginx:
     image: nginx:alpine
-    container_name: godfather-nginx-prod
+    container_name: crm.aixperia-midhun-nginx-prod
+    # Add "443:443" and the /etc/letsencrypt volume once nginx has an SSL server block.
     ports:
-      - "80:80"
-      - "443:443"
+      - "${HTTP_PORT:-80}:80"
     volumes:
       - ./nginx/default.prod.conf:/etc/nginx/conf.d/default.conf:ro
-      - /etc/letsencrypt:/etc/letsencrypt:ro
     depends_on:
       - frontend
       - backend
     restart: always
     networks:
-      - godfather-network
+      - app-network
 
 networks:
-  godfather-network:
+  app-network:
+    name: crm.aixperia-midhun-network
     driver: bridge

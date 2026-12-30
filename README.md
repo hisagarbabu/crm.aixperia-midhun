@@ -1,19 +1,32 @@
-# godfather
+# crm.aixperia-midhun
 
-# production deployment
-docker compose -f docker-compose.prod.yml up -d --build
+## Development
 
-# Build images only
-docker compose -f docker-compose.prod.yml build
+    docker compose up --build
 
-# Start containers
-docker compose -f docker-compose.prod.yml up -d
+## Production
 
-# Check containers
-docker compose -f docker-compose.prod.yml ps
+Every push to `main` builds the images, pushes them to GHCR and deploys them
+(`.github/workflows/production.yml`).
 
-# View logs
-docker compose -f docker-compose.prod.yml logs -f
+Images:
 
-# Stop containers
-docker compose -f docker-compose.prod.yml down# crm.aixperia-midhun
+- `ghcr.io/hisagarbabu/crm.aixperia-midhun-frontend`
+- `ghcr.io/hisagarbabu/crm.aixperia-midhun-backend`
+
+Required repository secrets: `EC2_HOST`, `EC2_USER`, `EC2_SSH_KEY`, `GHCR_USER`,
+`GHCR_READ_TOKEN` (needs `read:packages`).
+
+Optional repository variable: `HTTP_PORT` (default `80`).
+
+On the server:
+
+    cd ~/crm.aixperia-midhun
+    docker compose -f docker-compose.prod.yml ps
+    docker compose -f docker-compose.prod.yml logs -f
+    docker compose -f docker-compose.prod.yml down
+
+To roll back, set `IMAGE_TAG` in `.env` to an older commit SHA, then run:
+
+    docker compose -f docker-compose.prod.yml up -d
+    docker compose -f docker-compose.prod.yml restart nginx

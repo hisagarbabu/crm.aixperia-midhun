@@ -1,11 +1,10 @@
-
 name: Production CI/CD
 
+# Production only: runs on push/merge to main (or manually, but only from main).
 on:
   push:
     branches:
       - main
-
   workflow_dispatch:
 
 permissions:
@@ -17,22 +16,42 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REGISTRY: ghcr.io
+  APP_NAME: crm.aixperia-midhun
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/crm.aixperia-midhun
+  IMAGE_TAG: ${{ github.sha }}
+  # Optional repo variable (Settings > Variables). Change it if port 80 is
+  # already used by another project on the server.
+  HTTP_PORT: ${{ vars.HTTP_PORT || '80' }}
 
 jobs:
   build-and-deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout source code
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
-      # 2. Setup Docker Buildx
+      - name: Check required secrets
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+          GHCR_USER: ${{ secrets.GHCR_USER }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+        run: |
+          missing=0
+          for name in EC2_HOST EC2_USER EC2_SSH_KEY GHCR_USER GHCR_READ_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository secret $name is missing"
+              missing=1
+            fi
+          done
+          exit $missing
+
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # 3. Login to GHCR
       - name: Login to GHCR
         uses: docker/login-action@v3
         with:
@@ -40,120 +59,101 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # 4. Set production frontend API URL
       - name: Configure frontend production environment
-        run: |
-          echo "VITE_API_URL=/api" > frontend/.env.production
+        run: echo "VITE_API_URL=/api" > frontend/.env.production
 
-      # 5. Build and push frontend
-      - name: Build and Push Frontend
+      - name: Build and push frontend
         uses: docker/build-push-action@v6
         with:
           context: ./frontend
+          target: production
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/godfather-frontend:${{ github.sha }}
-            ghcr.io/${{ github.repository_owner }}/godfather-frontend:latest
+            ${{ env.IMAGE_PREFIX }}-frontend:${{ env.IMAGE_TAG }}
+            ${{ env.IMAGE_PREFIX }}-frontend:latest
 
-      # 6. Build and push backend
-      - name: Build and Push Backend
+      - name: Build and push backend
         uses: docker/build-push-action@v6
         with:
           context: ./backend
+          target: production
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/godfather-backend:${{ github.sha }}
-            ghcr.io/${{ github.repository_owner }}/godfather-backend:latest
+            ${{ env.IMAGE_PREFIX }}-backend:${{ env.IMAGE_TAG }}
+            ${{ env.IMAGE_PREFIX }}-backend:latest
 
-      # 7. Configure SSH
       - name: Configure SSH
         env:
           EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
           EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
         run: |
           mkdir -p ~/.ssh
-
-          printf '%s\n' "$EC2_SSH_KEY" | tr -d '\r' > ~/.ssh/id_rsa
-
-          chmod 600 ~/.ssh/id_rsa
-
-          ssh-keygen -y -f ~/.ssh/id_rsa > /dev/null
-
+          chmod 700 ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" | tr -d '\r' > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keygen -y -f ~/.ssh/deploy_key > /dev/null
           ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+          printf 'Host production\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/deploy_key\n' \
+            "$EC2_HOST" "$EC2_USER" > ~/.ssh/config
 
-      # 8. Login EC2 to GHCR
-      - name: Login EC2 to GHCR
+      # Files live in ~/crm.aixperia-midhun on the server.
+      - name: Copy deployment files to server
+        run: |
+          printf 'IMAGE_PREFIX=%s\nIMAGE_TAG=%s\nHTTP_PORT=%s\n' \
+            "$IMAGE_PREFIX" "$IMAGE_TAG" "$HTTP_PORT" > deploy.env
+          ssh production "mkdir -p '$APP_NAME/nginx'"
+          scp docker-compose.prod.yml "production:$APP_NAME/docker-compose.prod.yml"
+          scp nginx/default.prod.conf "production:$APP_NAME/nginx/default.prod.conf"
+          scp deploy.env "production:$APP_NAME/.env"
+
+      - name: Login server to GHCR
         env:
           GHCR_USER: ${{ secrets.GHCR_USER }}
-          GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
-          EC2_USER: ${{ secrets.EC2_USER }}
-          EC2_HOST: ${{ secrets.EC2_HOST }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
         run: |
-          printf '%s' "$GHCR_TOKEN" | ssh \
-            -i ~/.ssh/id_rsa \
-            "$EC2_USER@$EC2_HOST" \
-            "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
+          printf '%s' "$GHCR_READ_TOKEN" |
+            ssh production "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
 
-      # 9. Pull latest images and deploy
-      - name: Deploy Production
-        env:
-          EC2_USER: ${{ secrets.EC2_USER }}
-          EC2_HOST: ${{ secrets.EC2_HOST }}
-          GHCR_OWNER: ${{ github.repository_owner }}
+      - name: Deploy
         run: |
-          ssh -i ~/.ssh/id_rsa \
-            "$EC2_USER@$EC2_HOST" \
-            "cd /home/ubuntu/godfather && \
-             export GHCR_OWNER='$GHCR_OWNER' && \
-             export IMAGE_TAG='latest' && \
-             docker compose -f docker-compose.prod.yml pull frontend backend && \
-             docker compose -f docker-compose.prod.yml up -d --no-deps frontend backend"
+          ssh production "APP_NAME='$APP_NAME' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd "$HOME/$APP_NAME"
+          docker compose -f docker-compose.prod.yml pull </dev/null
+          docker compose -f docker-compose.prod.yml up -d --remove-orphans </dev/null
+          # nginx caches container IPs and its config, so restart it every deploy
+          docker compose -f docker-compose.prod.yml restart nginx </dev/null
+          REMOTE
 
-      # 10. Keep only 5 previous SHA images per service
-      - name: Clean old Docker images on EC2
-        env:
-          EC2_USER: ${{ secrets.EC2_USER }}
-          EC2_HOST: ${{ secrets.EC2_HOST }}
-          GHCR_OWNER: ${{ github.repository_owner }}
+      - name: Verify deployment
         run: |
-          ssh -i ~/.ssh/id_rsa \
-            "$EC2_USER@$EC2_HOST" \
-            "GHCR_OWNER='$GHCR_OWNER' bash -s" <<'REMOTE_SCRIPT'
+          ssh production "APP_NAME='$APP_NAME' HTTP_PORT='$HTTP_PORT' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd "$HOME/$APP_NAME"
+          for path in / /api; do
+            if ! curl -fsS -o /dev/null --retry 10 --retry-delay 3 --retry-all-errors \
+              "http://127.0.0.1:$HTTP_PORT$path"; then
+              echo "Health check failed for $path"
+              docker compose -f docker-compose.prod.yml ps </dev/null
+              docker compose -f docker-compose.prod.yml logs --tail 50 </dev/null
+              exit 1
+            fi
+            echo "OK $path"
+          done
+          docker compose -f docker-compose.prod.yml ps </dev/null
+          REMOTE
 
-          set -e
-
-          for repo in \
-            "ghcr.io/${GHCR_OWNER}/godfather-frontend" \
-            "ghcr.io/${GHCR_OWNER}/godfather-backend"
-          do
-            echo "Cleaning old images for: $repo"
-
-            sudo docker image ls \
-              --format '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}' |
-              awk -F '|' -v repo="$repo" \
-                '$2 ~ ("^" repo ":") && $2 !~ /:latest$/ && $2 !~ /:<none>$/ {
-                  print
-                }' |
-              sort -r |
-              tail -n +6 |
-              while IFS='|' read -r created image; do
-                [ -z "$image" ] && continue
-                echo "Removing old image: $image"
-                sudo docker image rm "$image" || true
+      # Only touches this project's images; keeps the 5 newest per service.
+      - name: Clean old images on server
+        run: |
+          ssh production "IMAGE_PREFIX='$IMAGE_PREFIX' bash -s" <<'REMOTE'
+          set -euo pipefail
+          for repo in "$IMAGE_PREFIX-frontend" "$IMAGE_PREFIX-backend"; do
+            docker image ls "$repo" --format '{{.CreatedAt}}|{{.Repository}}:{{.Tag}}' |
+              { grep -v '<none>' || true; } | sort -r | tail -n +6 | cut -d'|' -f2 |
+              while read -r image; do
+                docker image rm "$image" </dev/null || true
               done
           done
-
-          sudo docker image prune -f
-
-          echo "Image cleanup completed."
-          REMOTE_SCRIPT
-
-      # 11. Verify deployment
-      - name: Verify Production Containers
-        env:
-          EC2_USER: ${{ secrets.EC2_USER }}
-          EC2_HOST: ${{ secrets.EC2_HOST }}
-        run: |
-          ssh -i ~/.ssh/id_rsa \
-            "$EC2_USER@$EC2_HOST" \
-            "sudo docker ps"
+          REMOTE
