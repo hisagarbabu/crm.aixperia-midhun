@@ -4,6 +4,7 @@ import type { FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
 import PageLoader from '../components/PageLoader'
 import Field from '../components/ui/Field'
+import PasswordInput from '../components/ui/PasswordInput'
 import TextInput from '../components/ui/TextInput'
 import { useAuth } from '../hooks/useAuth'
 import { useForm } from '../hooks/useForm'
@@ -22,13 +23,13 @@ const LoginPage = () => {
 
   return (
     <main className="gate">
-      <h1>Team project tracker</h1>
+      <h1 className="gate-title">aixperia.</h1>
       <Paper component="form" className="form one" onSubmit={handleSubmit}>
         <Field label="Email">
           <TextInput type="email" autoComplete="username" required {...bind('email')} />
         </Field>
         <Field label="Password">
-          <TextInput type="password" autoComplete="current-password" required {...bind('password')} />
+          <PasswordInput autoComplete="current-password" required {...bind('password')} />
         </Field>
         {error && (
           <p className="late" role="alert">

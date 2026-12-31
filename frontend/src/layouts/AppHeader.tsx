@@ -1,4 +1,5 @@
 import ButtonBase from '@mui/material/ButtonBase'
+import MenuIcon from '../components/MenuIcon'
 import type { FeatureId, Scope } from '../features/workspace/types'
 import { useAppSelector } from '../hooks/redux'
 import { useAuth } from '../hooks/useAuth'
@@ -28,19 +29,21 @@ const AppHeader = ({ tabs, dueCount, changingPassword, onTogglePassword, onScope
     <header>
       <div className="wrap">
         <div className="top">
-          <div>
-            <h1>Team project tracker</h1>
-            <p>Sales, training, developer and implementation, in one place.</p>
-          </div>
+          <h1>aixperia.</h1>
           <div className="who">
             {error && <span role="alert">{error}</span>}
             <span>
-              {online ? 'Live' : 'Reconnecting…'} · {me ? displayName : user?.email}
+              {!online && 'Reconnecting… · '}
+              {me ? displayName : user?.email}
             </span>
             <ButtonBase onClick={onTogglePassword} aria-expanded={changingPassword}>
+              <MenuIcon name="password" />
               Password
             </ButtonBase>
-            <ButtonBase onClick={logout}>Sign out</ButtonBase>
+            <ButtonBase onClick={logout}>
+              <MenuIcon name="signOut" />
+              Sign out
+            </ButtonBase>
           </div>
         </div>
         <div className="teams" role="group" aria-label="Team">
@@ -53,6 +56,7 @@ const AppHeader = ({ tabs, dueCount, changingPassword, onTogglePassword, onScope
         <nav>
           {tabs.map(([id, label]) => (
             <ButtonBase key={id} aria-current={feature === id ? 'page' : undefined} onClick={() => onTab(id)}>
+              <MenuIcon name={id} />
               {label}
               {id === 'crm' && dueCount > 0 && (
                 <span className="badge" aria-label={`${dueCount} to renew`}>
